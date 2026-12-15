@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Costeo &amp; Precios · Santa Cruz, Bolivia</title>
+</head>
+<body>
+<div class="app">
+  <aside id="side"></aside>
+  <main id="main"></main>
+</div>
+<input type="file" id="fileIn" accept=".json,application/json" hidden>
+<div class="toast" id="toast"></div>
+<div class="login" id="login" hidden>
+  <form>
+    <div class="brand"><div class="logo">Bs</div><div><b>Costeo &amp; Precios</b><small>Santa Cruz · Bolivia</small></div></div>
+    <h2>Sign in</h2>
+    <div class="field"><label>Email</label><input name="email" type="email" autocomplete="username" required></div>
+    <div class="field"><label>Password</label><input name="password" type="password" autocomplete="current-password" minlength="8" required></div>
+    <div class="err"></div>
+    <button class="btn primary" value="signin">Sign in</button>
+    <button class="btn ghost sm" value="signup">First time? Create my account</button>
+  </form>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
