@@ -145,6 +145,7 @@ textarea.notes{width:100%;min-height:80px;border:1px solid var(--line);border-ra
 @media print{aside,.actions,.banner,.iconbtn,.btn{display:none!important}.app{grid-template-columns:1fr}}
 
 /* login + sync */
+.login[hidden]{display:none}
 .login{position:fixed;inset:0;background:var(--bg);display:grid;place-items:center;z-index:60}
 .login form{background:#fff;border:1px solid var(--line);border-radius:14px;padding:26px;width:340px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:12px}
 .login h2{margin:0;font-size:18px}.login p{margin:0;color:var(--muted);font-size:13px}
