@@ -1,6 +1,6 @@
 import './style.css';
 import { sb, setUser, cloudLoad, cloudSave, flush, isIdle, lastSavedAt } from './cloud.js';
-import { setState, state, render, localData, toast } from './app.js';
+import { setState, state, render, localData, toast, applyOfficialFx } from './app.js';
 
 const login = document.getElementById('login');
 const form = login.querySelector('form');
@@ -18,6 +18,11 @@ async function start(session){
     setState(localData()); toast('Could not reach the cloud: showing data saved on this device');
   }
   render();
+  refreshFx();
+}
+
+async function refreshFx(){
+  try{ const r = await fetch('/api/fx'); if(!r.ok) return; const d = await r.json(); applyOfficialFx(d.rate, d.date, d.source, d.sourceUrl); }catch(e){}
 }
 
 // Another device saved newer data: reload it when you come back to this tab.

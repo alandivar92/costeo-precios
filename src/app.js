@@ -160,7 +160,12 @@ function seed(){
    ============================================================ */
 /* Data update 4 (2026-12-15): real machine list, new purchases, pending list. Also upgrades saved data. */
 const newPU = (o={}) => Object.assign({id:uid(), date:today(), supplier:'', origin:'local', priceBs:0, usdPerTon:0, tons:27, internUsd:0, gaPct:0, otherBs:0, fxPaid:null, scrapBs:0, processBs:0, qtyKg:null, factura:false, note:''}, o);
-const upgrade = s => [update5, update6, update7, update8, update9, update10, update11].reduce((x, f) => f(x), update4(s));
+/* Update 12: costing uses the BCB official rate (now floating, updated automatically) */
+function update12(s){
+  if(s.version >= 12) return s;
+  s.settings.fxUse = 'official'; s.version = 12; return s;
+}
+const upgrade = s => [update5, update6, update7, update8, update9, update10, update11, update12].reduce((x, f) => f(x), update4(s));
 /* Update 11: Concretero wire + film */
 function update11(s){
   if(s.version >= 11) return s;
@@ -539,8 +544,10 @@ function sideHtml(){
 }
 function fxStrip(){
   const s = S();
-  return `<div class="banner info"><span>💱</span><span>Dollar at <b>Bs ${nf(baseFx(),2)}</b> (${s.fxUse==='official'?'official':'market'}), set on ${esc(s.fxDate||'—')}. It moves imported material prices.</span><span class="sp"></span>
-    <span class="field" style="width:90px">${I('settings.fxMarket', s.fxMarket, {t:'n', title:'Today\'s market rate'})}</span></div>`;
+  if(s.fxUse === 'official') return `<div class="banner info"><span>💱</span><span>Dollar at <b>Bs ${nf(num(s.fxOfficial),2)}</b>, from <a href="${esc(s.fxSourceUrl||'https://www.exchangerate-api.com')}" target="_blank" rel="noopener">${esc(s.fxSource||'ExchangeRate-API')}</a>, ${esc(s.fxOfficialDate||'not updated yet')}${s.fxOfficialDate===today()?' (today)':''}. Updates automatically.</span><span class="sp"></span>
+    <button class="btn sm" data-act="fxMode" data-v="market">Use my own rate</button></div>`;
+  return `<div class="banner info"><span>💱</span><span>Dollar at <b>Bs ${nf(num(s.fxMarket),2)}</b>: your own rate, set on ${esc(s.fxDate||'—')}. Automatic rate today: Bs ${nf(num(s.fxOfficial),2)}.</span><span class="sp"></span>
+    <span class="field" style="width:90px">${I('settings.fxMarket', s.fxMarket, {t:'n', title:'Your rate'})}</span><button class="btn sm" data-act="fxMode" data-v="official">Use automatic rate</button></div>`;
 }
 function mainHtml(){
   switch(state.view){
@@ -858,8 +865,8 @@ function settingsView(){
   const s = S(); const pl = plant();
   return `<h1 class="vt">Settings</h1><p class="sub">The standard values every cost is built from.</p>
   <div class="panel" style="margin-bottom:14px"><h3>Dollar <small>imports are paid in US$, local purchases in Bs</small></h3>
-    <div class="fgrid">${F('Market Bs / US$', I('settings.fxMarket', s.fxMarket, {t:'n'}))}${F('Rate date', I('settings.fxDate', s.fxDate, {type:'date'}))}${F('Official Bs / US$', I('settings.fxOfficial', s.fxOfficial, {t:'n'}))}${F('Use for costing', SEL('settings.fxUse', s.fxUse, [['market','Market'],['official','Official']]))}</div>
-    <div class="hint">Import purchases without a "rate paid" use this rate, so they follow the dollar every day.</div></div>
+    <div class="fgrid">${F('Market Bs / US$', I('settings.fxMarket', s.fxMarket, {t:'n'}))}${F('Rate date', I('settings.fxDate', s.fxDate, {type:'date'}))}${F(`Automatic (${esc(s.fxOfficialDate||'—')})`, `<input value="${nf(num(s.fxOfficial),2)}" disabled title="${esc(s.fxSource||'')}">`)}${F('Use for costing', SEL('settings.fxUse', s.fxUse, [['official','Automatic rate'],['market','My own rate']]))}</div>
+    <div class="hint">The automatic rate is updated each time you open the app: first from the Banco Central de Bolivia (bcb.gob.bo); if that site doesn't answer, from ExchangeRate-API. Source now: ${esc(s.fxSource||'—')}. Import purchases without a "rate paid" follow it every day.</div></div>
   <div class="panel" style="margin-bottom:14px"><h3>Labor <small>= Bs ${nf(pl.laborRate,2)} per person-hour</small></h3>
     <div class="fgrid">${F('Total payroll / month Bs', I('settings.payroll', s.payroll, {t:'n'}))}${F('People', I('settings.people', s.people, {t:'n'}))}${F('Hours per day', I('settings.hoursPerDay', s.hoursPerDay, {t:'n'}))}${F('Working days / month', I('settings.daysPerMonth', s.daysPerMonth, {t:'n'}))}</div>
     <div class="fgrid" style="margin-top:10px">${F('Overtime pay ×', I('settings.overtimeMult', s.overtimeMult, {t:'n'}))}${F('Machine overtime h / day', I('settings.overtimeHoursDay', s.overtimeHoursDay, {t:'n'}))}<div></div><div></div></div>
@@ -1038,6 +1045,7 @@ const ACT = {
   delTodo: el => { state.todo = state.todo.filter(t => t.id !== el.dataset.id); go(); },
   delOverhead: el => { state.overhead = state.overhead.filter(o => o.id !== el.dataset.id); go(); },
   resetData: () => { if(!confirm('Replace ALL current data with the original data? Your changes will be lost.')) return; state = seed(); whatIf = {...ZERO_W}; go(); toast('Data reloaded'); },
+  fxMode: el => { S().fxUse = el.dataset.v; go(); },
   logout: () => window.dispatchEvent(new Event('app-logout')),
   exportCsv, exportJson, exportSummary, backup,
   importJson: () => document.getElementById('fileIn').click()
@@ -1067,4 +1075,13 @@ document.addEventListener('change', e => {
   }
 });
 document.getElementById('fileIn').addEventListener('change', e => { const f = e.target.files[0]; if(f) importJson(f); e.target.value = ''; });
+/** Set the official rate read from the BCB; saves only when it changed. */
+export function applyOfficialFx(rate, date, source, sourceUrl){
+  if(!state || !(rate > 3 && rate < 100)) return;
+  const s = S(); if(near(num(s.fxOfficial), rate) && s.fxOfficialDate === date && s.fxSource === source) return;
+  s.fxSource = source || ''; s.fxSourceUrl = sourceUrl || '';
+  const changed = !near(num(s.fxOfficial), rate);
+  s.fxOfficial = rate; s.fxOfficialDate = date || today(); save(); render();
+  if(changed && s.fxUse === 'official') toast(`Dollar updated: Bs ${nf(rate,2)} (${source})`);
+}
 export { render, seed, upgrade, toast };
