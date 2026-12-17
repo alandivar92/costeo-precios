@@ -47,5 +47,9 @@ form.addEventListener('submit', async e => {
   start(data.session);
 });
 
-const { data: { session } } = await sb.auth.getSession();
-if(session) start(session); else login.hidden = false;
+// Local preview only (npm run dev, then open /?demo): sample data, no login, nothing saved to the cloud.
+if(import.meta.env.DEV && location.search.includes('demo')){ started = true; window.__demo = true; setState(null); render(); }
+else {
+  const { data: { session } } = await sb.auth.getSession();
+  if(session) start(session); else login.hidden = false;
+}

@@ -163,7 +163,8 @@ const newPU = (o={}) => Object.assign({id:uid(), date:today(), supplier:'', orig
 /* Update 12: costing uses the BCB official rate (now floating, updated automatically) */
 function update12(s){
   if(s.version >= 12) return s;
-  s.settings.fxUse = 'official'; s.version = 12; return s;
+  s.settings.fxUse = 'official'; if(num(s.settings.fxOfficial) < 7) s.settings.fxOfficial = num(s.settings.fxMarket) || 12;
+  s.version = 12; return s;
 }
 const upgrade = s => [update5, update6, update7, update8, update9, update10, update11, update12].reduce((x, f) => f(x), update4(s));
 /* Update 11: Concretero wire + film */
@@ -301,12 +302,12 @@ export let state = null;
 export function setState(s){ state = s ? upgrade(s) : seed(); }
 export const localData = () => { try{ const raw = localStorage.getItem(LS_KEY); return raw ? JSON.parse(raw) : null; }catch(e){ return null; } };
 let whatIf = {...ZERO_W};
-const ui = {search:'', sort:'name', openMat:null};
+const ui = {search:'', sort:'name', openMat:null, ptab:'summary', parttab:'recipe'};
 function load(){
   try{ const raw = localStorage.getItem(LS_KEY); if(raw){ const s = JSON.parse(raw); if(s && s.version>=3){ s.settings = Object.assign(seed().settings, s.settings); return upgrade(s); } } }catch(e){}
   return seed();
 }
-let saveT; function save(){ clearTimeout(saveT); saveT = setTimeout(()=>{ try{ localStorage.setItem(LS_KEY, JSON.stringify(state)); }catch(e){} cloudSave(state); }, 600); }
+let saveT; function save(){ clearTimeout(saveT); saveT = setTimeout(()=>{ if(window.__demo) return; try{ localStorage.setItem(LS_KEY, JSON.stringify(state)); }catch(e){} cloudSave(state); }, 600); }
 const S = () => state.settings;
 const baseFx = () => S().fxUse === 'official' ? num(S().fxOfficial) : num(S().fxMarket);
 const byId = (arr,id) => arr.find(x => x.id === id);
@@ -521,43 +522,59 @@ function render(){
     if(el){ if(el.tagName==='INPUT' && !['checkbox','radio','range','date'].includes(el.type)) el.value = val; el.focus(); try{ if(ss!=null) el.setSelectionRange(ss, se); }catch(e){} }
   }
 }
+/* ---------- Shell: icons, header, tabs ---------- */
+const ICONS = {
+  resumen:'<path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/>',
+  products:'<path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"/>',
+  parts:'<path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/><circle cx="12" cy="12" r="3.5"/>',
+  materials:'<path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  machines:'<path d="M3 21V9l6 4V9l6 4V5l6-2v18z"/>',
+  overhead:'<path d="M12 2v20M17 6H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/>',
+  settings:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>'
+};
+const ico = k => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]||''}</svg>`;
+const NAV = [['resumen','Overview'],['products','Products'],['parts','Parts'],['materials','Raw materials'],['machines','Machines'],['overhead','Overhead'],['settings','Settings']];
 function sideHtml(){
   const v = state.view; const q = ui.search.trim().toLowerCase();
-  const nav = [['resumen','Overview',''],['products','Products',state.products.length],['parts','Parts',state.parts.length],
-    ['materials','Raw materials',state.materials.length],['machines','Machines',state.machines.length],['overhead','Overhead',''],['settings','Settings','']];
+  const counts = {products:state.products.length, parts:state.parts.length, materials:state.materials.length, machines:state.machines.length};
   let list = '<div style="flex:1"></div>';
   if(v === 'products' || v === 'parts'){
     const ctx = makeCtx(); const isP = v === 'products';
     const items = (isP ? state.products : state.parts).filter(p => !q || (p.name+' '+(p.sku||p.code||'')).toLowerCase().includes(q));
-    list = `<div style="display:flex;gap:6px"><input class="search" data-b="ui.search" data-t="s" value="${esc(ui.search)}" placeholder="Search ${isP?'products':'parts'}…"><button class="btn primary" data-act="${isP?'newProduct':'newPart'}" title="New">+</button></div>
+    list = `<div class="side-h">${isP?'Products':'Parts'}<button class="side-add" data-act="${isP?'newProduct':'newPart'}" title="New ${isP?'product':'part'}">+ New</button></div>
+    <input class="search" data-b="ui.search" data-t="s" value="${esc(ui.search)}" placeholder="Search…">
     <div class="plist">${items.map(p => {
-      if(isP){ const c = productCalc(p, ctx);
+      if(isP){ const c = productCalc(p, ctx); const m = c.useList && c.unitCost;
         return `<button class="pitem ${p.id===state.activeProduct?'active':''}" data-act="openProduct" data-id="${p.id}"><div class="n">${esc(p.name)||'<i>Untitled</i>'}</div>
-        <div class="m"><span>${p.components.length} part${p.components.length===1?'':'s'} · ${c.unitCost?mny(c.unitCost):'—'}</span><span class="${c.useList&&c.unitCost?mClass(c.margin):''}">${c.useList&&c.unitCost?pct(c.margin,0):'—'}</span></div></button>`; }
+        <div class="m"><span>${c.unitCost?mny(c.unitCost):'—'}</span>${m?`<span class="mchip ${mClass(c.margin)}">${pct(c.margin,0)}</span>`:''}</div></button>`; }
       const c = partCalc(p, ctx); const used = state.products.filter(x=>x.components.some(k=>k.partId===p.id)).length;
       return `<button class="pitem ${p.id===state.activePart?'active':''}" data-act="openPart" data-id="${p.id}"><div class="n">${esc(p.name)||'<i>Untitled</i>'}</div>
       <div class="m"><span>${mny(c.perPiece)} / pc</span><span>${used ? 'in '+used : '<span class="wrn">unused</span>'}</span></div></button>`; }).join('') || '<div class="empty">No matches</div>'}</div>`;
   }
   return `<div class="brand"><div class="logo">Bs</div><div><b>Costeo &amp; Precios</b><small>Santa Cruz · Bolivia</small></div></div>
-  <div class="nav">${nav.map(([k,l,n]) => `<button class="${v===k?'on':''}" data-act="view" data-v="${k}"><span>${l}</span>${n!==''?`<span class="cnt">${n}</span>`:''}</button>`).join('')}</div>
-  ${list}<div class="side-foot"><button class="btn sm" data-act="backup">Backup</button><button class="btn sm" data-act="importJson">Import</button><button class="btn sm" data-act="logout" title="Sign out">⎋</button></div><div class="sync" id="sync">${syncLabel()}</div>`;
+  <nav class="nav">${NAV.map(([k,l]) => `<button class="${v===k?'on':''}" data-act="view" data-v="${k}">${ico(k)}<span>${l}</span>${counts[k]!==undefined?`<span class="cnt">${counts[k]}</span>`:''}</button>`).join('')}</nav>
+  ${list}<div class="side-foot"><button class="sbtn" data-act="backup" title="Download a backup">⬇ Backup</button><button class="sbtn" data-act="importJson" title="Import a backup">⬆ Import</button><button class="sbtn" data-act="logout" title="Sign out">Sign out</button></div><div class="sync" id="sync">${syncLabel()}</div>`;
 }
-function fxStrip(){
+function fxPill(){
   const s = S();
-  if(s.fxUse === 'official') return `<div class="banner info"><span>💱</span><span>Dollar at <b>Bs ${nf(num(s.fxOfficial),2)}</b>, from <a href="${esc(s.fxSourceUrl||'https://www.exchangerate-api.com')}" target="_blank" rel="noopener">${esc(s.fxSource||'ExchangeRate-API')}</a>, ${esc(s.fxOfficialDate||'not updated yet')}${s.fxOfficialDate===today()?' (today)':''}. Updates automatically.</span><span class="sp"></span>
-    <button class="btn sm" data-act="fxMode" data-v="market">Use my own rate</button></div>`;
-  return `<div class="banner info"><span>💱</span><span>Dollar at <b>Bs ${nf(num(s.fxMarket),2)}</b>: your own rate, set on ${esc(s.fxDate||'—')}. Automatic rate today: Bs ${nf(num(s.fxOfficial),2)}.</span><span class="sp"></span>
-    <span class="field" style="width:90px">${I('settings.fxMarket', s.fxMarket, {t:'n', title:'Your rate'})}</span><button class="btn sm" data-act="fxMode" data-v="official">Use automatic rate</button></div>`;
+  if(s.fxUse === 'official') return `<div class="fx" title="${esc(s.fxSource||'ExchangeRate-API')} · ${esc(s.fxOfficialDate||'')}"><span class="fx-k">US$ 1</span><b>Bs ${nf(num(s.fxOfficial),2)}</b><span class="fx-s">auto · ${s.fxOfficialDate===today()?'today':esc(s.fxOfficialDate||'—')}</span><button class="fx-b" data-act="fxMode" data-v="market">Use my rate</button></div>`;
+  return `<div class="fx mine"><span class="fx-k">US$ 1 = Bs</span>${I('settings.fxMarket', s.fxMarket, {t:'n', title:'Your rate', cls:'fx-in'})}<span class="fx-s">your rate · auto ${nf(num(s.fxOfficial),2)}</span><button class="fx-b" data-act="fxMode" data-v="official">Use auto</button></div>`;
 }
+/** Page header: crumb, title (plain text or editable input), sub line, actions. */
+function header({crumb='', title='', titleInput='', sub='', actions=''}){
+  return `<header class="ph"><div class="ph-l">${crumb?`<div class="crumb">${crumb}</div>`:''}${titleInput || `<h1>${title}</h1>`}${sub?`<div class="ph-sub">${sub}</div>`:''}</div>
+    <div class="ph-r">${fxPill()}${actions?`<div class="actions">${actions}</div>`:''}</div></header>`;
+}
+const tabs = (key, items) => `<div class="tabs">${items.map(([v,l,n]) => `<button class="${ui[key]===v?'on':''}" data-act="tab" data-k="${key}" data-v="${v}">${l}${n?`<span class="tn">${n}</span>`:''}</button>`).join('')}</div>`;
 function mainHtml(){
   switch(state.view){
-    case 'products': return fxStrip() + productView();
+    case 'products': return productView();
     case 'parts': return partView();
-    case 'materials': return fxStrip() + materialsView();
-    case 'machines': return machinesView();
-    case 'overhead': return overheadView();
-    case 'settings': return settingsView();
-    default: return fxStrip() + resumenView();
+    case 'materials': return header({title:'Raw materials', sub:'One price per material, used by every recipe. Change it here and every product updates.', actions:'<button class="btn primary" data-act="addMaterial">+ Add material</button>'}) + materialsView();
+    case 'machines': return header({title:'Machines', sub:'Cost per working hour of each injection machine.', actions:'<button class="btn primary" data-act="addMachine">+ Add machine</button>'}) + machinesView();
+    case 'overhead': return header({title:'Overhead · Gastos generales', sub:'Monthly costs spread over all machine hours.', actions:'<button class="btn primary" data-act="addOverhead">+ Add item</button>'}) + overheadView();
+    case 'settings': return header({title:'Settings', sub:'The standard values every cost is built from.'}) + settingsView();
+    default: return header({title:'Overview', sub:'Change a material, the dollar or a rate once and every product updates.', actions:'<button class="btn" data-act="exportSummary">⬇ CSV</button><button class="btn primary" data-act="newProduct">+ New product</button>'}) + resumenView();
   }
 }
 
@@ -570,40 +587,43 @@ function resumenView(){
   const priced = rows.filter(r => r.c.useList && r.c.gross > 0 && r.c.unitCost > 0);
   const avgM = priced.length ? priced.reduce((a,r)=>a+r.c.margin,0)/priced.length : 0;
   const loss = priced.filter(r => r.c.profit < 0).length, low = priced.filter(r => r.c.margin >= 0 && r.c.margin < 0.15).length;
-  const todo = globalTodo();
+  const todo = globalTodo(); const open = (state.todo||[]).filter(t=>!t.done).length;
   const allIss = rows.flatMap(r => r.iss.map(i => ({...i, p:r.p})));
-  return `<h1 class="vt">Overview</h1><p class="sub">Every cost uses the same standard prices and rates: change a material, the dollar or a rate once and every product updates.</p>
+  const maxM = Math.max(0.4, ...priced.map(r => r.c.margin));
+  return `
   <div class="cards">
     <div class="card"><div class="k">Products</div><div class="v">${state.products.length}</div><div class="s">${state.parts.length} parts · ${state.materials.length} raw materials</div></div>
     <div class="card hl"><div class="k">Average margin</div><div class="v">${pct(avgM)}</div><div class="s">across ${priced.length} priced products</div></div>
     <div class="card ${loss?'badm':''}"><div class="k">Sold at a loss</div><div class="v">${loss}</div><div class="s">price below unit cost</div></div>
     <div class="card ${low?'warnm':''}"><div class="k">Margin under 15%</div><div class="v">${low}</div><div class="s">worth a price review</div></div>
   </div>
-  <div class="stats">
-    <div class="stat"><div class="k">Labor (average)</div><div class="v">Bs ${nf(pl.laborRate,2)} / h</div></div>
-    <div class="stat"><div class="k">Electricity (avg)</div><div class="v">Bs ${nf(pl.totalMachHours?pl.elecMachines/pl.totalMachHours:0,2)} / machine-h</div></div>
-    <div class="stat"><div class="k">Overhead</div><div class="v">Bs ${nf(pl.ohRate,2)} / machine-h</div></div>
-    <div class="stat"><div class="k">Machine hours / month</div><div class="v">${nf(pl.totalMachHours,0)} h</div></div>
-    <div class="stat"><div class="k">Material lost</div><div class="v">${pct(1-pl.lossFactor,2)}</div></div>
-  </div>
-  ${todo.length ? `<div class="panel" style="margin-bottom:14px"><h3>To complete <small>these make every cost more accurate</small></h3><div class="issues">${todo.map(t => issueHtml({lvl:'o', t:t.t}, `<button class="btn sm go" data-act="view" data-v="${t.go}">Open</button>`)).join('')}</div></div>` : ''}
-  <div class="tw"><div class="th"><div><h3>Products</h3><small>Cost in your sheet is kept for comparison. Differences come from standardized prices and rates.</small></div>
-    <div class="actions"><span class="tiny">Sort</span>${SEL('ui.sort', ui.sort, [['name','Name'],['margin','Margin (low first)'],['cost','Unit cost (high first)'],['issues','Alerts']])}
-    <button class="btn" data-act="exportSummary">⬇ CSV</button><button class="btn primary" data-act="newProduct">+ New product</button></div></div>
-  <div class="scroll"><table class="t" style="min-width:900px"><thead><tr><th>Product</th><th class="num">Parts</th><th class="num">Unit cost</th><th class="num">Cost in your sheet</th><th class="num">Main price</th><th class="num">Margin</th><th class="num">Profit / unit</th><th>Alerts</th></tr></thead><tbody>
-  ${rows.map(({p,c,iss}) => `<tr class="click" data-act="openProduct" data-id="${p.id}">
-    <td class="lnk">${esc(p.name)}${p.sku?`<span class="tiny">${esc(p.sku)}</span>`:''}</td><td class="num">${p.components.length}</td>
+  <div class="tw"><div class="th"><div><h3>Products</h3><small>Click a row to open it.</small></div>
+    <div class="actions"><span class="tiny">Sort by</span>${SEL('ui.sort', ui.sort, [['name','Name'],['margin','Margin (low first)'],['cost','Unit cost (high first)'],['issues','Alerts']])}</div></div>
+  <div class="scroll"><table class="t big" style="min-width:860px"><thead><tr><th>Product</th><th class="num">Unit cost</th><th class="num">Main price</th><th style="width:220px">Margin</th><th class="num">Profit / unit</th><th class="num">Cost in old sheet</th><th>Status</th></tr></thead><tbody>
+  ${rows.map(({p,c,iss}) => { const has_m = c.useList && c.unitCost; const w = has_m ? clamp(c.margin/maxM, 0, 1)*100 : 0;
+    return `<tr class="click" data-act="openProduct" data-id="${p.id}">
+    <td class="lnk">${esc(p.name)}<span class="tiny">${p.components.length} part${p.components.length===1?'':'s'}${p.sku?' · '+esc(p.sku):''}</span></td>
     <td class="num"><b>${c.unitCost?mny(c.unitCost):'—'}</b></td>
-    <td class="num">${has(p.sheetCost)?mny(num(p.sheetCost)):'—'}${has(p.sheetCost)&&c.unitCost?`<span class="tiny">${delta(num(p.sheetCost),c.unitCost,'money',true)}</span>`:''}</td>
-    <td class="num">${c.useList?mny(c.gross):'—'}</td>
-    <td class="num ${c.useList&&c.unitCost?mClass(c.margin):''}"><b>${c.useList&&c.unitCost?pct(c.margin):'—'}</b></td>
-    <td class="num">${c.useList&&c.unitCost?mny(c.profit):'—'}</td>
-    <td>${iss.length?`<span class="tag ${iss.some(i=>i.lvl==='r')?'r':'o'}">${iss.length}</span>`:'<span class="tag g">OK</span>'}</td></tr>`).join('')}
+    <td class="num">${c.useList?mny(c.gross):'<span class="tiny" style="display:inline">no price</span>'}</td>
+    <td>${has_m?`<div class="mbar"><div class="mfill ${mClass(c.margin)}" style="width:${c.margin<0?100:w}%"></div><span class="${mClass(c.margin)}">${pct(c.margin)}</span></div>`:'<span class="tiny">—</span>'}</td>
+    <td class="num">${has_m?mny(c.profit):'—'}</td>
+    <td class="num tiny-cell">${has(p.sheetCost)?mny(num(p.sheetCost)):'—'}</td>
+    <td>${iss.some(i=>i.lvl==='r')?`<span class="tag r">${iss.length} to fix</span>`:iss.length?`<span class="tag o">${iss.length} to check</span>`:'<span class="tag g">OK</span>'}</td></tr>`; }).join('')}
   </tbody></table></div></div>
-  <div class="panel" style="margin-bottom:14px"><h3>Pending list <small>${(state.todo||[]).filter(t=>!t.done).length} open</small><button class="btn sm primary" data-act="addTodo">+ Add</button></h3>
-    <table class="t"><tbody>${(state.todo||[]).map(t => `<tr><td style="width:30px">${CB(`todo.${t.id}.done`, t.done, 'Done')}</td><td>${I(`todo.${t.id}.text`, t.text, {cls: t.done?'tiny':''})}</td><td style="width:30px"><button class="iconbtn del" data-act="delTodo" data-id="${t.id}">✕</button></td></tr>`).join('') || '<tr><td class="tiny">Nothing pending</td></tr>'}</tbody></table></div>
-  <div class="panel"><h3>Alerts by product <small>${allIss.length}</small></h3>
-    <div class="issues">${allIss.map(i => issueHtml(i, `<button class="btn sm go" data-act="${i.partId?'openPart':'openProduct'}" data-id="${i.partId||i.p.id}">Open</button>`)).join('') || '<div class="empty">No alerts</div>'}</div></div>`;
+  <div class="grid2">
+    <div class="panel"><h3>Pending list <small>${open} open</small><button class="btn sm primary" data-act="addTodo">+ Add</button></h3>
+      <table class="t"><tbody>${(state.todo||[]).map(t => `<tr class="${t.done?'done':''}"><td style="width:30px">${CB(`todo.${t.id}.done`, t.done, 'Done')}</td><td>${I(`todo.${t.id}.text`, t.text)}</td><td style="width:30px"><button class="iconbtn del" data-act="delTodo" data-id="${t.id}">✕</button></td></tr>`).join('') || '<tr><td class="tiny">Nothing pending</td></tr>'}</tbody></table></div>
+    <div class="panel"><h3>Plant rates <small>used by every product</small><button class="btn sm ghost" data-act="view" data-v="settings">Edit →</button></h3>
+      <div class="kv"><span>Labor (average)</span><span>Bs ${nf(pl.laborRate,2)} / h</span></div>
+      <div class="kv"><span>Electricity (average)</span><span>Bs ${nf(pl.totalMachHours?pl.elecMachines/pl.totalMachHours:0,2)} / machine-h</span></div>
+      <div class="kv"><span>Overhead</span><span>Bs ${nf(pl.ohRate,2)} / machine-h</span></div>
+      <div class="kv"><span>Machine hours / month</span><span>${nf(pl.totalMachHours,0)} h</span></div>
+      <div class="kv"><span>Material lost as scrap</span><span>${pct(1-pl.lossFactor,2)}</span></div>
+      ${todo.length?`<div class="issues" style="margin-top:10px">${todo.map(t => issueHtml({lvl:'o', t:t.t}, `<button class="btn sm go" data-act="view" data-v="${t.go}">Open</button>`)).join('')}</div>`:''}
+    </div>
+  </div>
+  <details class="panel"${allIss.length<=6?' open':''}><summary><h3 style="display:inline">Alerts by product <small>${allIss.length}</small></h3></summary>
+    <div class="issues" style="margin-top:10px">${allIss.map(i => issueHtml({...i, t:`${i.p.name}: ${i.t}`}, `<button class="btn sm go" data-act="${i.partId?'openPart':'openProduct'}" data-id="${i.partId||i.p.id}">Open</button>`)).join('') || '<div class="empty">No alerts</div>'}</div></details>`;
 }
 
 /* ---------- Product ---------- */
@@ -614,9 +634,14 @@ const SLIDERS = [
   {k:'energy', label:'Electricity', min:-30, max:150},
   {k:'price', label:'Selling price', min:-50, max:50}
 ];
+function breakdownHtml(cur){
+  const tot = cur.unitCost || 1;
+  return `<div class="bar">${CAT_KEYS.filter(k=>cur.cats[k]>0).map(k=>`<div title="${CAT[k].l}: ${mny(cur.cats[k])}" style="width:${cur.cats[k]/tot*100}%;background:${CAT[k].c}"></div>`).join('')}</div>
+    <div class="legend">${CAT_KEYS.filter(k=>cur.cats[k]>0.00001).map(k=>`<div class="li"><span class="dot" style="background:${CAT[k].c}"></span><span class="lbl">${CAT[k].l}</span><span>${mny(cur.cats[k])}</span><span class="pc">${pct(cur.cats[k]/tot,0)}</span></div>`).join('') || '<div class="tiny">No costs yet</div>'}</div>`;
+}
 function productView(){
   const prod = byId(state.products, state.activeProduct) || state.products[0];
-  if(!prod) return `<div class="empty"><h2>No products yet</h2><button class="btn primary" data-act="newProduct">+ New product</button></div>`;
+  if(!prod) return header({title:'Products'}) + `<div class="empty"><h2>No products yet</h2><button class="btn primary" data-act="newProduct">+ New product</button></div>`;
   state.activeProduct = prod.id;
   const s = S(); const {base, cur} = scenario(prod); const wa = whatIfOn(); const pl = plant();
   const pid = `products.${prod.id}`;
@@ -624,117 +649,122 @@ function productView(){
   const iss = productIssues(prod, base);
   const tot = cur.unitCost || 1;
   const mCls = cur.margin < 0 ? 'badm' : cur.margin < 0.15 ? 'warnm' : '';
-  const U = num(prod.orderUnits); const matNeed = {}; let injH = 0;
-  const partPlan = base.comps.filter(x => x.pc && x.pc.pieces > 0).map(x => {
-    const pcs = U*num(x.c.qty); const preps = pcs*x.pc.prepsPerPiece; const hrs = x.pc.pieces ? x.pc.injHours*pcs/x.pc.pieces : 0; injH += hrs;
-    x.pc.rec.forEach(r => { const kg = num(r.r.kgPerPrep)*preps; const k = r.r.materialId; matNeed[k] = matNeed[k] || {kg:0, cost:0, m:r.m}; matNeed[k].kg += kg; matNeed[k].cost += kg*r.price; });
-    return {x, pcs, preps, hrs};
-  });
-  const matTot = Object.values(matNeed).reduce((a,m)=>a+m.cost,0);
-  return `
-  ${wa ? `<div class="banner info"><span>🧪</span><span><b>What-if scenario on.</b> Your price stays at ${mny(base.gross)}${whatIf.price?` ${whatIf.price>0?'+':''}${whatIf.price}%`:''}; changes are compared with today.</span><span class="sp"></span><button class="btn sm" data-act="resetWhatIf">Reset</button></div>` : ''}
-  <div class="topbar">
-    <div class="titlebox"><input class="pname" data-b="${pid}.name" data-t="s" value="${esc(prod.name)}" placeholder="Product name">
-      <div class="meta">
-        ${F('Code / SKU', I(`${pid}.sku`, prod.sku), 'width:120px')}
-        ${F('Units per run', I(`${pid}.runUnits`, prod.runUnits, {t:'nn', ph:'auto '+nf(base.autoRun,0)}), 'width:120px')}
-        ${F('Fixed costs / month (Bs)', I(`${pid}.fixedMonthly`, prod.fixedMonthly, {t:'n'}), 'width:170px')}
-      </div></div>
-    <div class="actions">
-      <div class="seg"><button class="${s.displayCur==='BOB'?'on':''}" data-act="cur" data-v="BOB">Bs</button><button class="${s.displayCur==='USD'?'on':''}" data-act="cur" data-v="USD">US$</button></div>
-      <button class="btn" data-act="dupProduct">⧉ Duplicate</button><button class="btn" data-act="exportCsv">⬇ CSV</button><button class="btn" data-act="exportJson">⬇ JSON</button><button class="btn danger" data-act="delProduct">Delete</button>
-    </div>
-  </div>
-  <div class="cards">
-    <div class="card"><div class="k">Unit cost</div><div class="v">${mny(cur.unitCost)}${wa?delta(base.unitCost,cur.unitCost,'money',true):''}</div><div class="s">${prod.components.length} parts · run of ${nf(cur.run,0)} units</div></div>
-    <div class="card hl"><div class="k">${cur.useList ? esc(cur.mainP.type + (cur.mainP.label?' · '+cur.mainP.label:'')) : 'Suggested price'}</div><div class="v">${mny(cur.gross)}${wa?delta(base.gross,cur.gross):''}</div><div class="s">${s.sellWithFactura?`con factura · net ${mny(cur.net)}`:`at ${nf(prod.targetMargin,0)}% margin: ${mny(cur.suggested)}`}</div></div>
-    <div class="card ${mCls}"><div class="k">Gross margin</div><div class="v">${cur.gross?pct(cur.margin):'—'}${wa?delta(base.margin,cur.margin,'pct'):''}</div><div class="s">Markup ${pct(cur.markup)} on cost</div></div>
-    <div class="card ${cur.profit<0?'badm':''}"><div class="k">Unit profit</div><div class="v">${mny(cur.profit)}${wa?delta(base.profit,cur.profit):''}</div><div class="s">Per run ${money(cur.profit*cur.run,0)}</div></div>
-  </div>
-  <div class="stats">
-    <div class="stat"><div class="k">Cost in your sheet</div><div class="v">${has(prod.sheetCost)?mny(num(prod.sheetCost)):'—'}</div></div>
-    <div class="stat"><div class="k">Parts · supplies · labor</div><div class="v" style="font-size:13.5px">${mny(cur.compCost)} · ${mny(cur.extraCost)} · ${mny(cur.laborCost)}</div></div>
-    <div class="stat"><div class="k">Raw material share</div><div class="v">${pct(cur.cats.mat/tot,0)}</div></div>
-    <div class="stat"><div class="k">Break-even / month</div><div class="v">${cur.breakEven===null?'<span class="tiny" style="font-size:12.5px">set fixed costs</span>':cur.breakEven===Infinity?'<span class="down">never</span>':nf(cur.breakEven,0)+' u'}</div></div>
-    <div class="stat"><div class="k">Machine time per unit</div><div class="v">${nf(base.comps.reduce((a,x)=>a+(x.pc&&x.pc.pieces?x.pc.injHours/x.pc.pieces*num(x.c.qty):0),0)*3600,1)} s</div></div>
-  </div>
-  ${prod.notes ? `<div class="banner info"><span>ℹ</span><span>${esc(prod.notes)}</span></div>` : ''}
-  ${iss.length ? `<div class="panel" style="margin-bottom:14px"><h3>To check for this product <small>${iss.length}</small></h3><div class="issues">${iss.map(i=>issueHtml(i, i.partId?`<button class="btn sm go" data-act="openPart" data-id="${i.partId}">Open part</button>`:'')).join('')}</div></div>` : ''}
-  <div class="grid3">
-    <div class="panel">
-      <h3>Prices <small>${s.sellWithFactura?'include IVA + IT':'before taxes (no factura)'}</small></h3>
-      <div class="row" style="margin-bottom:10px">
-        <div class="seg"><button class="${prod.pricingMode==='list'?'on':''}" data-act="pmode" data-v="list">Use main price</button><button class="${prod.pricingMode==='margin'?'on':''}" data-act="pmode" data-v="margin">Use target margin</button></div>
-        ${F('Target margin %', I(`${pid}.targetMargin`, prod.targetMargin, {t:'n'}), 'max-width:120px')}
-        <div class="kv" style="border:none;flex:1"><span>Suggested</span><span><b>${mny(base.suggested)}</b></span></div>
+  const tab = ui.ptab;
+  const head = header({crumb:`<a data-act="view" data-v="resumen">Overview</a> / Products`,
+    titleInput:`<input class="pname" data-b="${pid}.name" data-t="s" value="${esc(prod.name)}" placeholder="Product name" title="Click to rename">`,
+    sub:`${prod.components.length} part${prod.components.length===1?'':'s'} · run of ${nf(base.run,0)} units${prod.sku?' · code '+esc(prod.sku):''}`,
+    actions:`<div class="seg"><button class="${s.displayCur==='BOB'?'on':''}" data-act="cur" data-v="BOB">Bs</button><button class="${s.displayCur==='USD'?'on':''}" data-act="cur" data-v="USD">US$</button></div>
+      <div class="menu"><button class="btn">More ▾</button><div class="menu-p"><button data-act="dupProduct">⧉ Duplicate product</button><button data-act="exportCsv">⬇ Export CSV</button><button data-act="exportJson">⬇ Export JSON</button><button class="danger" data-act="delProduct">Delete product</button></div></div>`});
+  const cards = `<div class="cards">
+    <div class="card"><div class="k">Unit cost</div><div class="v">${mny(cur.unitCost)}${wa?delta(base.unitCost,cur.unitCost,'money',true):''}</div><div class="s">parts ${mny(cur.compCost)} · supplies ${mny(cur.extraCost)} · labor ${mny(cur.laborCost)}</div></div>
+    <div class="card hl"><div class="k">${cur.useList ? esc(cur.mainP.type + (cur.mainP.label?' · '+cur.mainP.label:'')) : 'Suggested price'}</div><div class="v">${mny(cur.gross)}${wa?delta(base.gross,cur.gross):''}</div><div class="s">${s.sellWithFactura?`con factura · net ${mny(cur.net)}`:`${nf(prod.targetMargin,0)}% target → ${mny(cur.suggested)}`}</div></div>
+    <div class="card ${mCls}"><div class="k">Gross margin</div><div class="v">${cur.gross?pct(cur.margin):'—'}${wa?delta(base.margin,cur.margin,'pct'):''}</div><div class="s">markup ${pct(cur.markup)} on cost</div></div>
+    <div class="card ${cur.profit<0?'badm':''}"><div class="k">Profit per unit</div><div class="v">${mny(cur.profit)}${wa?delta(base.profit,cur.profit):''}</div><div class="s">per run ${money(cur.profit*cur.run,0)}</div></div>
+  </div>`;
+  const nIss = iss.length;
+  const tabBar = tabs('ptab', [['summary','Summary'],['build','Parts & costs'],['prices','Prices',(prod.prices||[]).length||''],['whatif','What-if'],['order','Plan an order']]);
+  let body = '';
+  if(tab === 'build'){
+    body = `<div class="panel" style="margin-bottom:14px"><div class="fgrid">
+        ${F('Code / SKU', I(`${pid}.sku`, prod.sku))}
+        ${F('Units per run', I(`${pid}.runUnits`, prod.runUnits, {t:'nn', ph:'auto '+nf(base.autoRun,0)}))}
+        ${F('Fixed costs / month (Bs)', I(`${pid}.fixedMonthly`, prod.fixedMonthly, {t:'n'}))}
+        <div class="kv" style="align-self:end;border:none"><span>Unit cost</span><b>${mny(cur.unitCost)}</b></div></div>
+      <div class="hint">Units per run spreads assembly labor over the run. Leave it on auto to use the pieces the main part makes per run.</div></div>
+    <div class="tw"><div class="th"><div><h3><span class="step">1</span>Parts</h3><small>Each part's cost comes from its recipe, machine and cycle. Open a part with ↗ to change those.</small></div>
+      <div class="actions"><button class="btn sm" data-act="newPartFor">+ New part</button><button class="btn primary sm" data-act="addComp">+ Add existing part</button></div></div>
+      <div class="scroll"><table class="t" style="min-width:780px"><thead><tr><th>Part</th><th style="width:150px">Recipe / color</th><th class="num" style="width:90px">Qty / unit</th><th class="num">Cost / piece</th><th class="num" style="width:120px" title="Only for a part you buy finished">Bought price</th><th class="num">Subtotal</th><th class="num">%</th><th style="width:70px"></th></tr></thead><tbody>
+      ${cur.comps.map(x => `<tr><td>${SEL(`${pid}.components.${x.c.id}.partId`, x.c.partId, partOpts)}</td>
+        <td>${x.part ? SEL(`${pid}.components.${x.c.id}.variantId`, x.c.variantId||'', [['','Standard'], ...(x.part.variants||[]).map(v => [v.id, v.name||'Untitled'])]) : ''}</td>
+        <td>${I(`${pid}.components.${x.c.id}.qty`, x.c.qty, {t:'n'})}</td>
+        <td class="num c">${x.pc?mny(x.pc.perPiece):'—'}<small>${x.pc?nf(x.pc.pieces,0)+' pcs / run · '+(x.pc.machine?esc(x.pc.machine.name):'no machine'):''}</small></td>
+        <td>${I(`${pid}.components.${x.c.id}.costOverride`, x.c.costOverride, {t:'nn', ph:'—', cls:x.isOv?'ov':'', title:'Only for a part you buy finished. Leave empty to use the calculated cost.'})}</td>
+        <td class="num"><b>${mny(x.sub)}</b></td><td class="num">${pct(x.sub/tot,1)}</td>
+        <td class="c">${x.part?`<button class="iconbtn" title="Open part" data-act="openPart" data-id="${x.part.id}" data-var="${x.c.variantId||''}">↗</button>`:''}<button class="iconbtn del" title="Remove" data-act="delRow" data-coll="components" data-id="${x.c.id}">✕</button></td></tr>`).join('') || `<tr><td colspan="8"><div class="empty">No parts yet.</div></td></tr>`}
+      </tbody><tfoot><tr><td colspan="5">Parts total</td><td class="num">${mny(cur.compCost)}</td><td class="num">${pct(cur.compCost/tot,0)}</td><td></td></tr></tfoot></table></div></div>
+    <div class="grid2" style="grid-template-columns:1fr 1.2fr">
+      <div class="tw" style="margin:0"><div class="th"><div><h3><span class="step">2</span>Supplies & packaging</h3><small>Labels, film, bags, wire, bought attachments…</small></div><button class="btn sm primary" data-act="addExtra">+ Add</button></div>
+        <table class="t"><thead><tr><th>Item</th><th class="num" style="width:84px">Qty / unit</th><th class="num" style="width:90px">Cost Bs</th><th class="num">/ unit</th><th style="width:60px"></th></tr></thead><tbody>
+        ${cur.extras.map(e => `<tr><td>${I(`${pid}.extras.${e.x.id}.name`, e.x.name)}</td><td>${I(`${pid}.extras.${e.x.id}.qtyPerUnit`, e.x.qtyPerUnit, {t:'n'})}</td><td>${I(`${pid}.extras.${e.x.id}.unitCost`, e.x.unitCost, {t:'n'})}</td>
+          <td class="num">${mny(e.sub)}</td><td class="c"><button class="iconbtn" title="Duplicate" data-act="dupRow" data-coll="extras" data-id="${e.x.id}">⧉</button><button class="iconbtn del" title="Remove" data-act="delRow" data-coll="extras" data-id="${e.x.id}">✕</button></td></tr>`).join('') || '<tr><td colspan="5" class="tiny" style="padding:10px">None</td></tr>'}
+        </tbody><tfoot><tr><td colspan="3">Supplies</td><td class="num">${mny(cur.extraCost)}</td><td></td></tr></tfoot></table>
+        <div class="hint" style="padding:0 14px 12px">Bought by the roll or spiral? Qty = 1 ÷ units it covers (e.g. 1/800), cost = what you pay for it.</div></div>
+      <div class="tw" style="margin:0"><div class="th"><div><h3><span class="step">3</span>Assembly & packing labor</h3><small>People × hours per run at Bs ${nf(pl.laborRate,2)}/h (overtime Bs ${nf(pl.otRate,2)}), or Bs per unit</small></div><button class="btn sm primary" data-act="addLabor">+ Add</button></div>
+        <div class="scroll"><table class="t" style="min-width:560px"><thead><tr><th>Task</th><th style="width:118px">Basis</th><th class="num" style="width:64px">People</th><th class="num" style="width:64px">Hours</th><th style="width:46px" title="Paid as overtime">O/T</th><th class="num" style="width:76px">Bs / unit</th><th class="num">/ unit</th><th style="width:30px"></th></tr></thead><tbody>
+        ${cur.labor.map(l => `<tr><td>${I(`${pid}.labor.${l.l.id}.name`, l.l.name)}</td><td>${SEL(`${pid}.labor.${l.l.id}.basis`, l.l.basis, [['run','people × hours'],['unit','Bs per unit']])}</td>
+          ${l.l.basis==='unit' ? `<td></td><td></td><td></td><td>${I(`${pid}.labor.${l.l.id}.unitCost`, l.l.unitCost, {t:'n'})}</td>`
+            : `<td>${I(`${pid}.labor.${l.l.id}.people`, l.l.people, {t:'n'})}</td><td>${I(`${pid}.labor.${l.l.id}.hours`, l.l.hours, {t:'n'})}</td><td style="text-align:center">${CB(`${pid}.labor.${l.l.id}.overtime`, l.l.overtime, 'Overtime')}</td><td></td>`}
+          <td class="num">${mny(l.perUnit)}</td><td><button class="iconbtn del" title="Remove" data-act="delRow" data-coll="labor" data-id="${l.l.id}">✕</button></td></tr>`).join('') || '<tr><td colspan="8" class="tiny" style="padding:10px">None</td></tr>'}
+        </tbody><tfoot><tr><td colspan="6">Labor</td><td class="num">${mny(cur.laborCost)}</td><td></td></tr></tfoot></table></div></div>
+    </div>`;
+  } else if(tab === 'prices'){
+    body = `<div class="panel">
+      <h3>Price list <small>${s.sellWithFactura?'prices include IVA + IT':'before taxes (no factura)'}</small></h3>
+      <div class="row" style="margin-bottom:12px;align-items:center">
+        <div class="seg"><button class="${prod.pricingMode==='list'?'on':''}" data-act="pmode" data-v="list">Use main price ★</button><button class="${prod.pricingMode==='margin'?'on':''}" data-act="pmode" data-v="margin">Use target margin</button></div>
+        ${F('Target margin %', I(`${pid}.targetMargin`, prod.targetMargin, {t:'n'}), 'max-width:130px')}
+        <div class="sugg">Suggested at ${nf(prod.targetMargin,0)}%: <b>${mny(base.suggested)}</b></div>
       </div>
-      <div class="scroll"><table class="t" style="min-width:520px"><thead><tr><th style="width:28px" title="Main price">★</th><th style="width:110px">Type</th><th>Name / customer</th><th class="num" style="width:80px">Min. qty</th><th class="num" style="width:85px">Price Bs</th><th class="num">Margin</th><th class="num">Profit</th><th style="width:30px"></th></tr></thead><tbody>
-      ${base.priceRows.map(r => `<tr><td><input type="radio" name="mainp" data-act="mainPrice" data-id="${r.p.id}" ${r.p.main?'checked':''}></td>
+      <div class="scroll"><table class="t" style="min-width:620px"><thead><tr><th style="width:34px" title="Main price">★</th><th style="width:120px">Type</th><th>Name / customer</th><th class="num" style="width:90px">Min. qty</th><th class="num" style="width:100px">Price Bs</th><th style="width:200px">Margin</th><th class="num">Profit / unit</th><th style="width:30px"></th></tr></thead><tbody>
+      ${base.priceRows.map(r => `<tr class="${r.p.main?'mainrow':''}"><td><input type="radio" name="mainp" data-act="mainPrice" data-id="${r.p.id}" ${r.p.main?'checked':''} title="Make this the main price"></td>
         <td>${SEL(`${pid}.prices.${r.p.id}.type`, r.p.type, PRICE_TYPES.map(t=>[t,t]))}</td><td>${I(`${pid}.prices.${r.p.id}.label`, r.p.label, {ph: r.p.type==='Cliente'?'Customer name':''})}</td>
         <td>${I(`${pid}.prices.${r.p.id}.minQty`, r.p.minQty, {t:'nn'})}</td><td>${I(`${pid}.prices.${r.p.id}.price`, r.p.price, {t:'n'})}</td>
-        <td class="num ${mClass(r.margin)}"><b>${pct(r.margin)}</b></td><td class="num">${mny(r.profit)}</td>
-        <td><button class="iconbtn del" data-act="delRow" data-coll="prices" data-id="${r.p.id}">✕</button></td></tr>`).join('') || `<tr><td colspan="8" class="tiny" style="padding:8px">No prices yet.</td></tr>`}
+        <td><div class="mbar"><div class="mfill ${mClass(r.margin)}" style="width:${r.margin<0?100:clamp(r.margin/0.5,0,1)*100}%"></div><span class="${mClass(r.margin)}">${pct(r.margin)}</span></div></td><td class="num">${mny(r.profit)}</td>
+        <td><button class="iconbtn del" title="Remove" data-act="delRow" data-coll="prices" data-id="${r.p.id}">✕</button></td></tr>`).join('') || `<tr><td colspan="8"><div class="empty">No prices yet. Add one, or add the suggested price.</div></td></tr>`}
       </tbody></table></div>
-      <div class="actions" style="margin-top:8px"><button class="btn sm" data-act="addPrice">+ Add price</button><button class="btn sm" data-act="addSuggested">+ Add suggested price</button><button class="btn sm" data-act="addTiers">+ Add standard price types</button></div>
-    </div>
-    <div class="panel">
-      <h3>What-if <button class="btn sm ghost" data-act="resetWhatIf">Reset</button></h3>
-      ${SLIDERS.map(sl => `<div class="slider"><div class="top"><span>${sl.label}</span><b>${whatIf[sl.k]>0?'+':''}${whatIf[sl.k]}%${sl.k==='fx'?` → Bs ${nf(baseFx()*(1+whatIf.fx/100),2)}`:''}</b></div><input type="range" min="${sl.min}" max="${sl.max}" step="1" value="${whatIf[sl.k]}" data-w="${sl.k}"></div>`).join('')}
-      ${wa ? `<table class="cmp"><tr><th></th><th>Today</th><th>What-if</th></tr>
-        <tr><td>Unit cost</td><td>${mny(base.unitCost)}</td><td>${mny(cur.unitCost)}</td></tr>
-        <tr><td>Margin</td><td>${pct(base.margin)}</td><td class="${mClass(cur.margin)}">${pct(cur.margin)}</td></tr>
-        <tr><td>Unit profit</td><td>${mny(base.profit)}</td><td>${mny(cur.profit)}</td></tr></table>
-        <div class="hint">To keep ${nf(prod.targetMargin,1)}% margin here, charge <b>${mny(cur.suggested)}</b>.</div>` : `<div class="hint" style="margin-top:0">The dollar slider moves imported materials (PP). Your price stays fixed so you see the effect on margin.</div>`}
-    </div>
-    <div class="panel"><h3>Cost per unit <small>by type</small></h3>
-      <div class="bar">${CAT_KEYS.filter(k=>cur.cats[k]>0).map(k=>`<div title="${CAT[k].l}" style="width:${cur.cats[k]/tot*100}%;background:${CAT[k].c}"></div>`).join('')}</div>
-      <div class="legend">${CAT_KEYS.filter(k=>cur.cats[k]>0.00001).map(k=>`<div class="li"><span class="dot" style="background:${CAT[k].c}"></span><span class="lbl">${CAT[k].l}</span><span>${mny(cur.cats[k])}</span><span style="width:40px;text-align:right;color:var(--muted)">${pct(cur.cats[k]/tot,0)}</span></div>`).join('') || '<div class="tiny">No costs yet</div>'}</div>
-    </div>
-  </div>
-  <div class="tw"><div class="th"><div><h3>Parts</h3><small>Each part is costed on its own page (recipe, machine, cycle). Click ↗ to open it.</small></div>
-    <div class="actions"><button class="btn sm" data-act="newPartFor">+ New part for this product</button><button class="btn primary sm" data-act="addComp">+ Add existing part</button></div></div>
-    <div class="scroll"><table class="t" style="min-width:760px"><thead><tr><th>Part</th><th style="width:150px">Recipe / color</th><th class="num" style="width:90px">Qty / unit</th><th class="num">Cost / piece</th><th class="num" style="width:120px">Fixed cost (opt.)</th><th class="num">Subtotal</th><th class="num">%</th><th style="width:70px"></th></tr></thead><tbody>
-    ${cur.comps.map(x => `<tr><td>${SEL(`${pid}.components.${x.c.id}.partId`, x.c.partId, partOpts)}</td>
-      <td>${x.part ? SEL(`${pid}.components.${x.c.id}.variantId`, x.c.variantId||'', [['','Standard'], ...(x.part.variants||[]).map(v => [v.id, v.name||'Untitled'])]) : ''}</td>
-      <td>${I(`${pid}.components.${x.c.id}.qty`, x.c.qty, {t:'n'})}</td>
-      <td class="num c">${x.pc?mny(x.pc.perPiece):'—'}<small>${x.pc?nf(x.pc.pieces,0)+' pcs / run · '+(x.pc.machine?esc(x.pc.machine.name):'no machine'):''}</small></td>
-      <td>${I(`${pid}.components.${x.c.id}.costOverride`, x.c.costOverride, {t:'nn', ph:'calculated', cls:x.isOv?'ov':'', title:'Only for a part you buy finished. Leave empty to use the calculated cost.'})}</td>
-      <td class="num"><b>${mny(x.sub)}</b></td><td class="num">${pct(x.sub/tot,1)}</td>
-      <td class="c">${x.part?`<button class="iconbtn" title="Open part" data-act="openPart" data-id="${x.part.id}" data-var="${x.c.variantId||''}">↗</button>`:''}<button class="iconbtn del" data-act="delRow" data-coll="components" data-id="${x.c.id}">✕</button></td></tr>`).join('') || `<tr><td colspan="8"><div class="empty">No parts yet.</div></td></tr>`}
-    </tbody><tfoot><tr><td colspan="5">Parts total</td><td class="num">${mny(cur.compCost)}</td><td class="num">${pct(cur.compCost/tot,0)}</td><td></td></tr></tfoot></table></div></div>
-  <div class="grid2" style="grid-template-columns:1fr 1.2fr">
-    <div class="tw" style="margin:0"><div class="th"><div><h3>Supplies & packaging</h3><small>Labels, film, bags, handles, bought attachments…</small></div><button class="btn sm primary" data-act="addExtra">+ Add</button></div>
-      <table class="t"><thead><tr><th>Item</th><th class="num" style="width:80px">Qty / unit</th><th class="num" style="width:90px">Cost Bs</th><th class="num">/ unit</th><th style="width:60px"></th></tr></thead><tbody>
-      ${cur.extras.map(e => `<tr><td>${I(`${pid}.extras.${e.x.id}.name`, e.x.name)}</td><td>${I(`${pid}.extras.${e.x.id}.qtyPerUnit`, e.x.qtyPerUnit, {t:'n'})}</td><td>${I(`${pid}.extras.${e.x.id}.unitCost`, e.x.unitCost, {t:'n'})}</td>
-        <td class="num">${mny(e.sub)}</td><td class="c"><button class="iconbtn" data-act="dupRow" data-coll="extras" data-id="${e.x.id}">⧉</button><button class="iconbtn del" data-act="delRow" data-coll="extras" data-id="${e.x.id}">✕</button></td></tr>`).join('') || '<tr><td colspan="5" class="tiny" style="padding:10px">None</td></tr>'}
-      </tbody><tfoot><tr><td colspan="3">Supplies</td><td class="num">${mny(cur.extraCost)}</td><td></td></tr></tfoot></table></div>
-    <div class="tw" style="margin:0"><div class="th"><div><h3>Assembly & packing labor</h3><small>People × hours per run at Bs ${nf(pl.laborRate,2)}/h (overtime Bs ${nf(pl.otRate,2)}/h), or a fixed Bs per unit</small></div><button class="btn sm primary" data-act="addLabor">+ Add</button></div>
-      <div class="scroll"><table class="t" style="min-width:560px"><thead><tr><th>Task</th><th style="width:110px">Basis</th><th class="num" style="width:64px">People</th><th class="num" style="width:64px">Hours</th><th style="width:46px" title="Paid as overtime">O/T</th><th class="num" style="width:76px">Bs / unit</th><th class="num">/ unit</th><th style="width:30px"></th></tr></thead><tbody>
-      ${cur.labor.map(l => `<tr><td>${I(`${pid}.labor.${l.l.id}.name`, l.l.name)}</td><td>${SEL(`${pid}.labor.${l.l.id}.basis`, l.l.basis, [['run','people × h'],['unit','Bs per unit']])}</td>
-        ${l.l.basis==='unit' ? `<td></td><td></td><td></td><td>${I(`${pid}.labor.${l.l.id}.unitCost`, l.l.unitCost, {t:'n'})}</td>`
-          : `<td>${I(`${pid}.labor.${l.l.id}.people`, l.l.people, {t:'n'})}</td><td>${I(`${pid}.labor.${l.l.id}.hours`, l.l.hours, {t:'n'})}</td><td style="text-align:center">${CB(`${pid}.labor.${l.l.id}.overtime`, l.l.overtime, 'Overtime')}</td><td></td>`}
-        <td class="num">${mny(l.perUnit)}</td><td><button class="iconbtn del" data-act="delRow" data-coll="labor" data-id="${l.l.id}">✕</button></td></tr>`).join('') || '<tr><td colspan="8" class="tiny" style="padding:10px">None</td></tr>'}
-      </tbody><tfoot><tr><td colspan="6">Labor</td><td class="num">${mny(cur.laborCost)}</td><td></td></tr></tfoot></table></div></div>
-  </div>
-  <div class="grid2">
-    <div class="panel"><h3>Plan an order <small>materials and machine time</small></h3>
-      <div class="row" style="margin-bottom:10px">${F('Units to produce', I(`${pid}.orderUnits`, prod.orderUnits, {t:'n'}), 'max-width:160px')}
-        <div class="kv" style="flex:1;border:none"><span>Total cost</span><span><b>${money(U*base.unitCost,0)}</b></span></div></div>
-      ${partPlan.length ? `<table class="t"><thead><tr><th>Part</th><th class="num">Pieces</th><th class="num">Mixes</th><th class="num">Machine h</th></tr></thead><tbody>
-        ${partPlan.map(p=>`<tr><td>${esc(p.x.part.name)}</td><td class="num">${nf(p.pcs,0)}</td><td class="num">${nf(p.preps,1)}</td><td class="num">${nf(p.hrs,1)}</td></tr>`).join('')}</tbody></table>
-        <table class="t" style="margin-top:10px"><thead><tr><th>Raw material</th><th class="num">kg</th><th class="num">25 kg bags</th><th class="num">Cost</th></tr></thead><tbody>
+      <div class="actions" style="margin-top:10px"><button class="btn sm primary" data-act="addPrice">+ Add price</button><button class="btn sm" data-act="addSuggested">+ Add suggested price</button><button class="btn sm" data-act="addTiers">+ Add standard price types</button></div>
+      <div class="hint">★ marks the main price, used in the cards and the Overview.</div>
+    </div>`;
+  } else if(tab === 'whatif'){
+    body = `<div class="grid2" style="grid-template-columns:1fr 1fr">
+      <div class="panel"><h3>Move the sliders <button class="btn sm ghost" data-act="resetWhatIf">Reset</button></h3>
+        ${SLIDERS.map(sl => `<div class="slider"><div class="top"><span>${sl.label}</span><b>${whatIf[sl.k]>0?'+':''}${whatIf[sl.k]}%${sl.k==='fx'?` → Bs ${nf(baseFx()*(1+whatIf.fx/100),2)}`:''}</b></div><input type="range" min="${sl.min}" max="${sl.max}" step="1" value="${whatIf[sl.k]}" data-w="${sl.k}"></div>`).join('')}
+        <div class="hint">Nothing is saved: this only shows what would happen. Your price stays fixed so you see the effect on margin.</div></div>
+      <div class="panel"><h3>Result</h3>
+        <table class="cmp"><tr><th></th><th>Today</th><th>What-if</th></tr>
+          <tr><td>Unit cost</td><td>${mny(base.unitCost)}</td><td>${mny(cur.unitCost)}</td></tr>
+          <tr><td>Price</td><td>${mny(base.gross)}</td><td>${mny(cur.gross)}</td></tr>
+          <tr><td>Margin</td><td>${pct(base.margin)}</td><td class="${mClass(cur.margin)}"><b>${pct(cur.margin)}</b></td></tr>
+          <tr><td>Profit / unit</td><td>${mny(base.profit)}</td><td>${mny(cur.profit)}</td></tr></table>
+        <div class="hint">To keep ${nf(prod.targetMargin,1)}% margin in this scenario, charge <b>${mny(cur.suggested)}</b>.</div>
+        <h3 style="margin-top:16px">Cost per unit</h3>${breakdownHtml(cur)}</div></div>`;
+  } else if(tab === 'order'){
+    const U = num(prod.orderUnits); const matNeed = {}; let injH = 0;
+    const partPlan = base.comps.filter(x => x.pc && x.pc.pieces > 0).map(x => {
+      const pcs = U*num(x.c.qty); const preps = pcs*x.pc.prepsPerPiece; const hrs = x.pc.pieces ? x.pc.injHours*pcs/x.pc.pieces : 0; injH += hrs;
+      x.pc.rec.forEach(r => { const kg = num(r.r.kgPerPrep)*preps; const k = r.r.materialId; matNeed[k] = matNeed[k] || {kg:0, cost:0, m:r.m}; matNeed[k].kg += kg; matNeed[k].cost += kg*r.price; });
+      return {x, pcs, preps, hrs};
+    });
+    const matTot = Object.values(matNeed).reduce((a,m)=>a+m.cost,0);
+    body = `<div class="panel" style="margin-bottom:14px"><div class="row" style="align-items:center">${F('Units to produce', I(`${pid}.orderUnits`, prod.orderUnits, {t:'n'}), 'max-width:180px')}
+        <div class="sugg">Total cost <b>${money(U*base.unitCost,0)}</b></div><div class="sugg">Raw materials <b>${money(matTot,0)}</b></div><div class="sugg">Machine time <b>${nf(injH,1)} h</b> ≈ ${nf(injH/num(s.hoursPerDay||9),1)} days</div></div></div>
+      ${partPlan.length ? `<div class="grid2"><div class="tw" style="margin:0"><div class="th"><h3>Parts to make</h3></div><table class="t"><thead><tr><th>Part</th><th class="num">Pieces</th><th class="num">Mixes</th><th class="num">Machine h</th></tr></thead><tbody>
+        ${partPlan.map(p=>`<tr><td>${esc(p.x.part.name)}</td><td class="num">${nf(p.pcs,0)}</td><td class="num">${nf(p.preps,1)}</td><td class="num">${nf(p.hrs,1)}</td></tr>`).join('')}</tbody></table></div>
+        <div class="tw" style="margin:0"><div class="th"><h3>Raw materials to buy</h3></div><table class="t"><thead><tr><th>Material</th><th class="num">kg</th><th class="num">25 kg bags</th><th class="num">Cost</th></tr></thead><tbody>
         ${Object.values(matNeed).map(m=>`<tr><td>${esc(m.m?m.m.name:'?')}</td><td class="num">${nf(m.kg,1)}</td><td class="num">${nf(m.kg/25,1)}</td><td class="num">${money(m.cost,0)}</td></tr>`).join('')}</tbody>
-        <tfoot><tr><td colspan="3">Raw materials</td><td class="num">${money(matTot,0)}</td></tr></tfoot></table>
-        <div class="hint">Machine time: ${nf(injH,1)} h ≈ ${nf(injH/num(s.hoursPerDay||9),1)} working days of ${nf(num(s.hoursPerDay),0)} h.</div>` : '<div class="tiny">Add parts to plan an order.</div>'}
-    </div>
-    <div class="panel"><h3>Notes</h3><textarea class="notes" data-b="${pid}.notes" data-t="s" placeholder="Customer, colors, notes…">${esc(prod.notes)}</textarea></div>
-  </div>`;
+        <tfoot><tr><td colspan="3">Total</td><td class="num">${money(matTot,0)}</td></tr></tfoot></table></div></div>` : '<div class="empty">Add parts to plan an order.</div>'}`;
+  } else {
+    body = `<div class="grid2" style="grid-template-columns:1.1fr 1fr">
+      <div class="panel"><h3>Where the cost goes <small>per unit</small></h3>${breakdownHtml(cur)}</div>
+      <div class="panel"><h3>Parts <button class="btn sm ghost" data-act="tab" data-k="ptab" data-v="build">Edit →</button></h3>
+        ${cur.comps.map(x => `<div class="kv"><span>${x.part?`<a data-act="openPart" data-id="${x.part.id}" data-var="${x.c.variantId||''}">${esc(x.part.name)}</a>`:'—'} ${num(x.c.qty)!==1?`× ${nf(num(x.c.qty),num(x.c.qty)%1?2:0)}`:''}${x.pc&&x.pc.variant?` <span class="tag">${esc(x.pc.vname)}</span>`:''}</span><span>${mny(x.sub)}</span></div>`).join('') || '<div class="tiny">No parts yet</div>'}
+        <div class="kv"><span>Supplies & packaging</span><span>${mny(cur.extraCost)}</span></div>
+        <div class="kv"><span>Assembly & packing labor</span><span>${mny(cur.laborCost)}</span></div>
+        <div class="kv total"><span>Unit cost</span><span>${mny(cur.unitCost)}</span></div>
+        <h3 style="margin-top:16px">Prices <button class="btn sm ghost" data-act="tab" data-k="ptab" data-v="prices">Edit →</button></h3>
+        ${base.priceRows.slice(0,6).map(r => `<div class="kv"><span>${r.p.main?'★ ':''}${esc(r.p.type)}${r.p.label?' · '+esc(r.p.label):''}${has(r.p.minQty)?` (${nf(num(r.p.minQty),0)}+)`:''}</span><span>${mny(num(r.p.price))} <span class="mchip ${mClass(r.margin)}">${pct(r.margin,0)}</span></span></div>`).join('') || `<div class="tiny">No prices yet. Suggested at ${nf(prod.targetMargin,0)}%: ${mny(base.suggested)}</div>`}
+      </div></div>
+    ${nIss ? `<div class="panel" style="margin-bottom:14px"><h3>To check <small>${nIss}</small></h3><div class="issues">${iss.map(i=>issueHtml(i, i.partId?`<button class="btn sm go" data-act="openPart" data-id="${i.partId}">Open part</button>`:'')).join('')}</div></div>` : ''}
+    <div class="panel"><h3>Notes</h3><textarea class="notes" data-b="${pid}.notes" data-t="s" placeholder="Customer, colors, notes…">${esc(prod.notes)}</textarea>
+      <div class="hint">Break-even: ${cur.breakEven===null?'set fixed costs / month in Parts & costs':cur.breakEven===Infinity?'never at this price':nf(cur.breakEven,0)+' units per month'} · machine time per unit ${nf(base.comps.reduce((a,x)=>a+(x.pc&&x.pc.pieces?x.pc.injHours/x.pc.pieces*num(x.c.qty):0),0)*3600,1)} s${has(prod.sheetCost)?` · cost in old sheet ${mny(num(prod.sheetCost))}`:''}</div></div>`;
+  }
+  return head + (wa ? `<div class="banner info"><span>🧪</span><span><b>What-if scenario on.</b> Figures compare with today.</span><span class="sp"></span><button class="btn sm" data-act="resetWhatIf">Reset</button></div>` : '') + cards + tabBar + body;
 }
 
 /* ---------- Part ---------- */
 function partView(){
   const part = byId(state.parts, state.activePart) || state.parts[0];
-  if(!part) return `<div class="empty"><h2>No parts yet</h2><button class="btn primary" data-act="newPart">+ New part</button></div>`;
+  if(!part) return header({title:'Parts'}) + `<div class="empty"><h2>No parts yet</h2><button class="btn primary" data-act="newPart">+ New part</button></div>`;
   state.activePart = part.id;
   const ctx = makeCtx(); if(ui.recipeVar && !getVar(part, ui.recipeVar)) ui.recipeVar = null;
   const c = partCalc(part, ctx, ui.recipeVar); const pp = `parts.${part.id}`; const rp = c.variant ? `${pp}.variants.${c.variant.id}` : pp;
@@ -743,65 +773,65 @@ function partView(){
   const mcOpts = [['','— choose machine —'], ...state.machines.map(m => [m.id, m.name])];
   const iss = partIssues(part, c);
   const kgPrep = c.rec.map(x=>x.r).reduce((a,r)=>a+num(r.kgPerPrep),0);
-  return `
-  <div class="topbar">
-    <div class="titlebox"><input class="pname" data-b="${pp}.name" data-t="s" value="${esc(part.name)}" placeholder="Part name">
-      <div class="meta">
-        ${F('Code', I(`${pp}.code`, part.code), 'width:100px')}
-        ${F('Machine', SEL(`${pp}.machineId`, part.machineId, mcOpts), 'width:190px')}
-        ${F('Weight / piece kg', I(`${pp}.weightKg`, part.weightKg, {t:'n'}), 'width:120px')}
-        ${F('Cycle (s)', I(`${pp}.cycleSec`, part.cycleSec, {t:'n'}), 'width:80px')}
-        ${F('Cavities', I(`${pp}.cavities`, part.cavities, {t:'n'}), 'width:75px')}
-        ${!num(part.cycleSec) ? F('Injection h / run', I(`${pp}.injHoursManual`, part.injHoursManual, {t:'nn'}), 'width:120px') : ''}
-      </div>
-      <div class="meta">
-        ${F('Mixes per run', I(`${pp}.preps`, part.preps, {t:'n'}), 'width:110px')}
-        ${F('Mixing people', I(`${pp}.mixPeople`, part.mixPeople, {t:'n'}), 'width:105px')}
-        ${F('Mixing h / run', I(`${pp}.mixHours`, part.mixHours, {t:'n'}), 'width:105px')}
-        ${F('People at machine', I(`${pp}.injPeople`, part.injPeople, {t:'n'}), 'width:125px')}
-        ${num(c.mr.mold) ? F(`Pieces per mold setup (change Bs ${nf(num(c.mr.mold),0)})`, I(`${pp}.unitsPerSetup`, part.unitsPerSetup, {t:'n'}), 'width:230px') : ''}
+  const tab = ui.parttab;
+  const head = header({crumb:`<a data-act="view" data-v="resumen">Overview</a> / Parts`,
+    titleInput:`<input class="pname" data-b="${pp}.name" data-t="s" value="${esc(part.name)}" placeholder="Part name" title="Click to rename">`,
+    sub:`Used in: ${usedIn.map(p=>{ const vs = [...new Set(p.components.filter(k=>k.partId===part.id).map(k=>getVar(part,k.variantId)?.name||'Standard'))];
+      return `<a data-act="openProduct" data-id="${p.id}">${esc(p.name)}</a>${vs.length===1&&vs[0]==='Standard'?'':` <span class="tiny" style="display:inline">(${esc(vs.join(', '))})</span>`}`; }).join(', ') || '<span class="wrn">no product yet</span>'}`,
+    actions:`<div class="menu"><button class="btn">More ▾</button><div class="menu-p"><button data-act="dupPart">⧉ Duplicate part</button><button class="danger" data-act="delPart">Delete part</button></div></div>`});
+  const cards = `<div class="cards">
+    <div class="card hl"><div class="k">Cost per piece${c.variant?' · '+esc(c.vname):''}</div><div class="v">${mny(c.perPiece)}</div><div class="s">run total ${money(c.total)}</div></div>
+    <div class="card"><div class="k">Pieces per run</div><div class="v">${nf(c.pieces,0)}</div><div class="s">${nf(c.batchKg,1)} kg ÷ ${nf(num(part.weightKg),3)} kg each</div></div>
+    <div class="card"><div class="k">Material per kg</div><div class="v">${mny(c.kgCost)}</div><div class="s">${nf(kgPrep,2)} kg per mix × ${nf(num(part.preps),2)} mixes</div></div>
+    <div class="card"><div class="k">Machine output</div><div class="v">${c.pph?nf(c.pph,0)+' / h':'—'}</div><div class="s">${nf(c.injHours,1)} h per run${c.machine?' on '+esc(c.machine.name):''}</div></div>
+  </div>`;
+  const tabBar = tabs('parttab', [['recipe','Recipe',(part.variants||[]).length?`${(part.variants||[]).length+1} versions`:''],['setup','Machine & process'],['costs','Cost per run']]);
+  let body = '';
+  if(tab === 'setup'){
+    body = `<div class="grid2">
+      <div class="panel"><h3><span class="step">A</span>Machine & molding</h3><div class="fgrid f2">
+        ${F('Machine', SEL(`${pp}.machineId`, part.machineId, mcOpts))}${F('Code', I(`${pp}.code`, part.code))}
+        ${F('Weight per piece (kg)', I(`${pp}.weightKg`, part.weightKg, {t:'n'}))}${F('Cycle time (seconds)', I(`${pp}.cycleSec`, part.cycleSec, {t:'n'}))}
+        ${F('Cavities in the mold', I(`${pp}.cavities`, part.cavities, {t:'n'}))}${!num(part.cycleSec) ? F('Injection hours per run', I(`${pp}.injHoursManual`, part.injHoursManual, {t:'nn'})) : '<div></div>'}
       </div></div>
-    <div class="actions"><button class="btn" data-act="dupPart">⧉ Duplicate</button><button class="btn danger" data-act="delPart">Delete</button></div>
-  </div>
-  <div class="chips" style="margin-bottom:12px"><span class="tiny" style="align-self:center">Used in:</span>${usedIn.map(p=>{ const vs = [...new Set(p.components.filter(k=>k.partId===part.id).map(k=>getVar(part,k.variantId)?.name||'Standard'))];
-    return `<button class="chip" data-act="openProduct" data-id="${p.id}">${esc(p.name)} <span class="tiny" style="display:inline">· ${esc(vs.join(', '))}</span></button>`; }).join('') || '<span class="tag o">no product yet</span>'}</div>
-  <div class="cards">
-    <div class="card hl"><div class="k">Cost per piece</div><div class="v">${mny(c.perPiece)}</div><div class="s">Run total ${money(c.total)}</div></div>
-    <div class="card"><div class="k">Pieces per run</div><div class="v">${nf(c.pieces,1)}</div><div class="s">${nf(c.batchKg,1)} kg ÷ ${nf(num(part.weightKg),3)} kg</div></div>
-    <div class="card"><div class="k">Material cost per kg</div><div class="v">${mny(c.kgCost)}</div><div class="s">${nf(kgPrep,2)} kg per mix × ${nf(num(part.preps),2)}</div></div>
-    <div class="card"><div class="k">Machine output</div><div class="v">${c.pph?nf(c.pph,1)+' /h':'—'}</div><div class="s">${nf(c.injHours,1)} h per run${c.pph?'':' (typed)'}</div></div>
-  </div>
-  ${iss.length ? `<div class="issues" style="margin-bottom:14px">${iss.map(i=>issueHtml(i, i.check?`<button class="btn sm go" data-act="okCheck" data-t="${esc(i.t)}">Confirmed</button>`:'')).join('')}</div>` : ''}
-  ${part.notes ? `<div class="banner info"><span>ℹ</span><span>${esc(part.notes)}</span></div>` : ''}
-  <div class="tw"><div class="th"><div><h3>1 · Recipe (one mix / preparada)</h3><small>Make a version for each recipe change or color; each product chooses which version it uses.</small></div><button class="btn sm primary" data-act="addRecipe">+ Add material</button></div>
-    <div class="th" style="justify-content:flex-start;background:#fafbfb">
-      <div class="seg"><button class="${!c.variant?'on':''}" data-act="recipeVar" data-id="">Standard</button>${(part.variants||[]).map(v => `<button class="${c.variant&&c.variant.id===v.id?'on':''}" data-act="recipeVar" data-id="${v.id}">${esc(v.name)||'Untitled'}</button>`).join('')}</div>
-      <button class="btn sm" data-act="newVariant">+ New version (copy of this one)</button>
-      ${c.variant ? `${F('Version name', I(`${rp}.name`, c.variant.name, {ph:'e.g. Azul, Verano 2025'}), 'width:200px')}<button class="btn sm danger" data-act="delVariant">Delete version</button>
-        <span class="tiny">Cost per piece: ${mny(c.perPiece)} vs standard ${mny(partCalc(part, ctx).perPiece)}</span>` : ''}
-    </div>
-    <div class="scroll"><table class="t" style="min-width:760px"><thead><tr><th>Raw material</th><th class="num" style="width:90px">kg / mix</th><th class="num">%</th><th class="num">kg / run</th><th class="num">Bs / kg</th><th class="num" style="width:110px">Exception Bs/kg</th><th class="num">Cost / run</th><th style="width:60px"></th></tr></thead><tbody>
-    ${c.rec.map(x => `<tr><td>${SEL(`${rp}.recipe.${x.r.id}.materialId`, x.r.materialId, matOpts)}</td><td>${I(`${rp}.recipe.${x.r.id}.kgPerPrep`, x.r.kgPerPrep, {t:'n'})}</td>
-      <td class="num">${kgPrep?pct(num(x.r.kgPerPrep)/kgPrep,1):'—'}</td><td class="num">${nf(x.kgRun,2)}</td><td class="num">${mny(x.lib)}</td>
-      <td>${I(`${rp}.recipe.${x.r.id}.priceOverride`, x.r.priceOverride, {t:'nn', ph:'—', cls:x.isOv?'ov':''})}</td><td class="num"><b>${money(x.cost)}</b></td>
-      <td class="c"><button class="iconbtn" data-act="dupRow" data-coll="recipe" data-id="${x.r.id}">⧉</button><button class="iconbtn del" data-act="delRow" data-coll="recipe" data-id="${x.r.id}">✕</button></td></tr>`).join('') || '<tr><td colspan="8" class="tiny" style="padding:10px">No materials yet</td></tr>'}
-    </tbody><tfoot><tr><td>Raw materials</td><td class="num">${nf(kgPrep,2)} kg</td><td></td><td class="num">${nf(c.batchKg,1)} kg</td><td colspan="2"></td><td class="num">${money(c.cats.mat)}</td><td></td></tr></tfoot></table></div></div>
-  <div class="tw"><div class="th"><div><h3>2 · Process costs per run</h3><small>Calculated from the standard rates (Settings, Machines, Overhead). Add extra costs only if this part has something special.</small></div><button class="btn sm" data-act="addPartExtra">+ Extra cost</button></div>
-    <div class="scroll"><table class="t" style="min-width:720px"><thead><tr><th>Cost</th><th>How it's calculated</th><th class="num">Per run</th><th class="num">Per piece</th><th style="width:30px"></th></tr></thead><tbody>
-    <tr><td>Raw materials</td><td class="formula">${nf(c.batchKg,1)} kg, ${pct(1-ctx.pl.lossFactor,2)} lost as scrap</td><td class="num">${money(c.cats.mat)}</td><td class="num">${mny(c.pieces?c.cats.mat/c.pieces:0)}</td><td></td></tr>
-    ${c.steps.map(st => st.x ? `<tr class="sub"><td>${I(`${pp}.extraCosts.${st.x.id}.name`, st.x.name)}</td><td><div class="row" style="gap:6px;flex-wrap:nowrap">${SEL(`${pp}.extraCosts.${st.x.id}.basis`, st.x.basis, [['run','Bs per run'],['pc','Bs per piece'],['h','Bs per machine-h']])}${I(`${pp}.extraCosts.${st.x.id}.cost`, st.x.cost, {t:'n'})}</div></td>
-        <td class="num">${money(st.v)}</td><td class="num">${mny(c.pieces?st.v/c.pieces:0)}</td><td><button class="iconbtn del" data-act="delRow" data-coll="extraCosts" data-id="${st.x.id}">✕</button></td></tr>`
-      : `<tr><td>${st.name}</td><td class="formula">${st.f}</td><td class="num">${money(st.v)}</td><td class="num">${mny(c.pieces?st.v/c.pieces:0)}</td><td></td></tr>`).join('')}
-    </tbody><tfoot><tr><td colspan="2">Run total ÷ ${nf(c.pieces,1)} pieces</td><td class="num">${money(c.total)}</td><td class="num">${mny(c.perPiece)}</td><td></td></tr></tfoot></table></div></div>
-  <div class="panel"><h3>Notes</h3><textarea class="notes" data-b="${pp}.notes" data-t="s">${esc(part.notes)}</textarea></div>`;
+      <div class="panel"><h3><span class="step">B</span>Mixing & people</h3><div class="fgrid f2">
+        ${F('Mixes (preparadas) per run', I(`${pp}.preps`, part.preps, {t:'n'}))}${F('People at the machine', I(`${pp}.injPeople`, part.injPeople, {t:'n'}))}
+        ${F('People mixing', I(`${pp}.mixPeople`, part.mixPeople, {t:'n'}))}${F('Mixing hours per run', I(`${pp}.mixHours`, part.mixHours, {t:'n'}))}
+        ${num(c.mr.mold) ? F(`Pieces per mold setup (change costs Bs ${nf(num(c.mr.mold),0)})`, I(`${pp}.unitsPerSetup`, part.unitsPerSetup, {t:'n'})) : '<div class="hint" style="align-self:end">No mold-change cost on this machine.</div>'}
+      </div></div></div>
+    <div class="panel"><h3>Notes</h3><textarea class="notes" data-b="${pp}.notes" data-t="s">${esc(part.notes)}</textarea></div>`;
+  } else if(tab === 'costs'){
+    body = `<div class="tw"><div class="th"><div><h3>Cost per run</h3><small>Calculated from the standard rates (Settings, Machines, Overhead). Add an extra cost only if this part has something special.</small></div><button class="btn sm" data-act="addPartExtra">+ Extra cost</button></div>
+      <div class="scroll"><table class="t" style="min-width:720px"><thead><tr><th>Cost</th><th>How it's calculated</th><th class="num">Per run</th><th class="num">Per piece</th><th style="width:30px"></th></tr></thead><tbody>
+      <tr><td>Raw materials</td><td class="formula">${nf(c.batchKg,1)} kg, ${pct(1-ctx.pl.lossFactor,2)} lost as scrap</td><td class="num">${money(c.cats.mat)}</td><td class="num">${mny(c.pieces?c.cats.mat/c.pieces:0)}</td><td></td></tr>
+      ${c.steps.map(st => st.x ? `<tr class="sub"><td>${I(`${pp}.extraCosts.${st.x.id}.name`, st.x.name)}</td><td><div class="row" style="gap:6px;flex-wrap:nowrap">${SEL(`${pp}.extraCosts.${st.x.id}.basis`, st.x.basis, [['run','Bs per run'],['pc','Bs per piece'],['h','Bs per machine-h']])}${I(`${pp}.extraCosts.${st.x.id}.cost`, st.x.cost, {t:'n'})}</div></td>
+          <td class="num">${money(st.v)}</td><td class="num">${mny(c.pieces?st.v/c.pieces:0)}</td><td><button class="iconbtn del" data-act="delRow" data-coll="extraCosts" data-id="${st.x.id}">✕</button></td></tr>`
+        : `<tr><td>${st.name}</td><td class="formula">${st.f}</td><td class="num">${money(st.v)}</td><td class="num">${mny(c.pieces?st.v/c.pieces:0)}</td><td></td></tr>`).join('')}
+      </tbody><tfoot><tr><td colspan="2">Run total ÷ ${nf(c.pieces,1)} pieces</td><td class="num">${money(c.total)}</td><td class="num">${mny(c.perPiece)}</td><td></td></tr></tfoot></table></div></div>`;
+  } else {
+    body = `<div class="tw"><div class="th"><div><h3>Recipe for one mix (preparada)</h3><small>Prices come from Raw materials. Make a version for each color or alternative mix; each product chooses its version.</small></div><button class="btn sm primary" data-act="addRecipe">+ Add material</button></div>
+      <div class="vbar">
+        <div class="seg"><button class="${!c.variant?'on':''}" data-act="recipeVar" data-id="">Standard</button>${(part.variants||[]).map(v => `<button class="${c.variant&&c.variant.id===v.id?'on':''}" data-act="recipeVar" data-id="${v.id}">${esc(v.name)||'Untitled'}</button>`).join('')}</div>
+        <button class="btn sm" data-act="newVariant">+ New version</button>
+        ${c.variant ? `<span class="field" style="width:190px">${I(`${rp}.name`, c.variant.name, {ph:'Version name, e.g. Azul'})}</span><button class="btn sm danger" data-act="delVariant">Delete version</button>
+          <span class="tiny" style="display:inline">${mny(c.perPiece)} / piece vs standard ${mny(partCalc(part, ctx).perPiece)}</span>` : ''}
+      </div>
+      <div class="scroll"><table class="t" style="min-width:760px"><thead><tr><th>Raw material</th><th class="num" style="width:96px">kg / mix</th><th style="width:150px">Share</th><th class="num">kg / run</th><th class="num">Bs / kg</th><th class="num" style="width:110px" title="Only for a one-off price">Special Bs/kg</th><th class="num">Cost / run</th><th style="width:60px"></th></tr></thead><tbody>
+      ${c.rec.map(x => { const sh = kgPrep ? num(x.r.kgPerPrep)/kgPrep : 0; return `<tr><td>${SEL(`${rp}.recipe.${x.r.id}.materialId`, x.r.materialId, matOpts)}</td><td>${I(`${rp}.recipe.${x.r.id}.kgPerPrep`, x.r.kgPerPrep, {t:'n'})}</td>
+        <td><div class="mbar"><div class="mfill up" style="width:${sh*100}%"></div><span>${pct(sh,1)}</span></div></td><td class="num">${nf(x.kgRun,2)}</td><td class="num">${mny(x.lib)}</td>
+        <td>${I(`${rp}.recipe.${x.r.id}.priceOverride`, x.r.priceOverride, {t:'nn', ph:'—', cls:x.isOv?'ov':''})}</td><td class="num"><b>${money(x.cost)}</b></td>
+        <td class="c"><button class="iconbtn" title="Duplicate" data-act="dupRow" data-coll="recipe" data-id="${x.r.id}">⧉</button><button class="iconbtn del" title="Remove" data-act="delRow" data-coll="recipe" data-id="${x.r.id}">✕</button></td></tr>`; }).join('') || '<tr><td colspan="8" class="tiny" style="padding:10px">No materials yet</td></tr>'}
+      </tbody><tfoot><tr><td>Per mix</td><td class="num">${nf(kgPrep,2)} kg</td><td></td><td class="num">${nf(c.batchKg,1)} kg</td><td colspan="2"></td><td class="num">${money(c.cats.mat)}</td><td></td></tr></tfoot></table></div></div>`;
+  }
+  const notes = part.notes && tab !== 'setup' ? `<div class="banner info"><span>ℹ</span><span>${esc(part.notes)}</span></div>` : '';
+  return head + cards + (iss.length ? `<div class="issues" style="margin-bottom:14px">${iss.map(i=>issueHtml(i, i.check?`<button class="btn sm go" data-act="okCheck" data-t="${esc(i.t)}">Confirmed</button>`:'')).join('')}</div>` : '') + notes + tabBar + body;
 }
 
 /* ---------- Materials ---------- */
 function materialsView(){
   const ctx = makeCtx();
   const uses = id => state.parts.filter(p => (p.recipe||[]).concat(...(p.variants||[]).map(v=>v.recipe)).some(r => r.materialId===id)).length;
-  return `<h1 class="vt">Raw materials</h1><p class="sub">One price per material, used by every recipe. Record each purchase (local, imported or produced in-house) and choose which price to use.</p>
-  <div class="tw"><div class="th"><div><h3>Materials</h3><small>Click a row's ▸ to see or add purchases.</small></div><button class="btn primary" data-act="addMaterial">+ Add material</button></div>
+  return `<div class="tw"><div class="th"><div><h3>Materials</h3><small>Click a row's ▸ to see or add purchases.</small></div><button class="btn primary" data-act="addMaterial">+ Add material</button></div>
   <div class="scroll"><table class="t" style="min-width:1000px"><thead><tr><th style="width:28px"></th><th>Material</th><th style="width:120px">Group</th><th style="width:170px">Price to use</th><th class="num">Bs / kg</th><th class="num">Purchases</th><th class="num">Used in</th><th>Note</th><th style="width:30px"></th></tr></thead><tbody>
   ${state.materials.map(m => { const mp = `materials.${m.id}`; const p = matPrice(m, ctx); const open = ui.openMat === m.id;
     return `<tr><td><button class="iconbtn" data-act="toggleMat" data-id="${m.id}">${open?'▾':'▸'}</button></td><td>${I(`${mp}.name`, m.name)}</td><td>${SEL(`${mp}.group`, m.group, MAT_GROUPS.map(g=>[g,g]))}</td>
@@ -828,8 +858,7 @@ function materialsView(){
 function machinesView(){
   const pl = plant();
   const uses = id => state.parts.filter(p => p.machineId === id).length;
-  return `<h1 class="vt">Machines</h1><p class="sub">Each injection machine's cost per working hour. Parts take their electricity, depreciation, maintenance and overhead from the machine they run on.</p>
-  <div class="banner info"><span>⚡</span><span>Electricity for machines: Bs ${nf(pl.elecMachines,0)} / month (bill Bs ${nf(num(S().elecBill),0)} × ${nf(num(S().elecCompanyPct),0)}% yours × ${nf(num(S().elecMachinesPct),0)}% machines), split by kW × hours each machine works (${nf(num(S().hoursPerDay),0)} h + ${nf(num(S().overtimeHoursDay),2)} h overtime a day, at ${nf(num(S().machineUsePct),0)}% use).</span></div>
+  return `<div class="banner info"><span>⚡</span><span>Electricity for machines: Bs ${nf(pl.elecMachines,0)} / month (bill Bs ${nf(num(S().elecBill),0)} × ${nf(num(S().elecCompanyPct),0)}% yours × ${nf(num(S().elecMachinesPct),0)}% machines), split by kW × hours each machine works (${nf(num(S().hoursPerDay),0)} h + ${nf(num(S().overtimeHoursDay),2)} h overtime a day, at ${nf(num(S().machineUsePct),0)}% use).</span></div>
   <div class="tw"><div class="th"><div><h3>Injection machines</h3><small>Depreciation = value ÷ useful life hours, or type Bs/h directly.</small></div><button class="btn primary" data-act="addMachine">+ Add machine</button></div>
   <div class="scroll"><table class="t" style="min-width:1280px"><thead><tr><th>Machine</th><th class="num" style="width:70px">Tons</th><th class="num" style="width:80px" title="Motor kW (HP × 0.746)">Power kW</th><th style="width:70px" title="Does not work the overtime shift (17:45–20:30)">Stops 17:30</th><th class="num">h / month</th><th class="num" style="width:100px">Value Bs</th><th class="num" style="width:90px">Life h</th><th class="num" style="width:85px">Deprec. Bs/h</th><th class="num" style="width:85px">Maint. Bs/h</th><th class="num" style="width:95px" title="Cost of one mold change on this machine">Mold change Bs</th><th class="num">Electricity</th><th class="num">Overhead</th><th class="num">Total / h</th><th class="num">Parts</th><th>Note</th><th style="width:30px"></th></tr></thead><tbody>
   ${state.machines.map(m => { const r = pl.mach[m.id]; const mp = `machines.${m.id}`; const calcDep = num(m.value)>0&&num(m.lifeHours)>0 ? num(m.value)/num(m.lifeHours) : 0;
@@ -845,8 +874,7 @@ function machinesView(){
 /* ---------- Overhead ---------- */
 function overheadView(){
   const pl = plant();
-  return `<h1 class="vt">Overhead · Gastos generales</h1><p class="sub">Monthly costs that aren't one machine or one product: gas, water, rent, maintenance… They're spread over all machine hours, so every product carries its share.</p>
-  <div class="cards">
+  return `<div class="cards">
     <div class="card"><div class="k">Overhead per month</div><div class="v">${money(pl.ohTotal,0)}</div><div class="s">${state.overhead.filter(o=>has(o.amount)).length} of ${state.overhead.length} items known · blank = not counted</div></div>
     <div class="card"><div class="k">Machine hours / month</div><div class="v">${nf(pl.totalMachHours,0)}</div><div class="s">${state.machines.length} machines × ${nf(pl.machHours,0)} h</div></div>
     <div class="card hl"><div class="k">Overhead per machine-hour</div><div class="v">Bs ${nf(pl.ohRate,2)}</div><div class="s">added to every part</div></div>
@@ -863,8 +891,7 @@ function overheadView(){
 /* ---------- Settings ---------- */
 function settingsView(){
   const s = S(); const pl = plant();
-  return `<h1 class="vt">Settings</h1><p class="sub">The standard values every cost is built from.</p>
-  <div class="panel" style="margin-bottom:14px"><h3>Dollar <small>imports are paid in US$, local purchases in Bs</small></h3>
+  return `<div class="panel" style="margin-bottom:14px"><h3>Dollar <small>imports are paid in US$, local purchases in Bs</small></h3>
     <div class="fgrid">${F('Market Bs / US$', I('settings.fxMarket', s.fxMarket, {t:'n'}))}${F('Rate date', I('settings.fxDate', s.fxDate, {type:'date'}))}${F(`Automatic (${esc(s.fxOfficialDate||'—')})`, `<input value="${nf(num(s.fxOfficial),2)}" disabled title="${esc(s.fxSource||'')}">`)}${F('Use for costing', SEL('settings.fxUse', s.fxUse, [['official','Automatic rate'],['market','My own rate']]))}</div>
     <div class="hint">The automatic rate comes from ExchangeRate-API and updates each time you open the app. Import purchases without a "rate paid" follow it every day.</div></div>
   <div class="panel" style="margin-bottom:14px"><h3>Labor <small>= Bs ${nf(pl.laborRate,2)} per person-hour</small></h3>
@@ -1045,6 +1072,7 @@ const ACT = {
   delTodo: el => { state.todo = state.todo.filter(t => t.id !== el.dataset.id); go(); },
   delOverhead: el => { state.overhead = state.overhead.filter(o => o.id !== el.dataset.id); go(); },
   resetData: () => { if(!confirm('Replace ALL current data with the original data? Your changes will be lost.')) return; state = seed(); whatIf = {...ZERO_W}; go(); toast('Data reloaded'); },
+  tab: el => { ui[el.dataset.k] = el.dataset.v; window.scrollTo(0,0); render(); },
   fxMode: el => { S().fxUse = el.dataset.v; go(); },
   logout: () => window.dispatchEvent(new Event('app-logout')),
   exportCsv, exportJson, exportSummary, backup,
